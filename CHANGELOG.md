@@ -1,6 +1,13 @@
 History of user-visible changes.
 
 ## [v1.5.4](https://github.com/openconnect/openconnect-gui/tree/v1.5.4) (unreleased)
+- port to Qt 6 (6.2+) and use system spdlog instead of bundled qtsingleapplication/spdlog
+- add GNU/Linux support; single-instance handling via QLocalServer with window restore
+- derive authentication group from gateway URL path (`https://host/group`)
+- add per-profile VPNC script, CSD wrapper and CSD user options
+- support Cisco SSO: embedded QtWebEngine login dialog (libopenconnect >= 8.20)
+  and external browser callback (libopenconnect >= 9.00)
+- fix tray/window minimize and restore state handling
 - send correct/default OpenConnect's User-Agent string (#245)
 - allow unset certificate/key from CertStore (#131)
 - VPN protocol selection on quick profile setup dialog

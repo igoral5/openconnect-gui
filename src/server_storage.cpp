@@ -18,6 +18,7 @@
  */
 
 #include "server_storage.h"
+#include "config.h"
 #include "cryptdata.h"
 #include <QSettings>
 #include <cstdio>
@@ -33,6 +34,8 @@ StoredServer::StoredServer()
     , m_disable_udp{ false }
     , m_reconnect_timeout{ 300 }
     , m_dtls_attempt_period{ 25 }
+    , m_vpnc_script{ QString::fromLatin1(DEFAULT_VPNC_SCRIPT) }
+    , m_csd_user{ QStringLiteral("nobody") }
     , m_protocol_id(0)
     , m_server_hash_algo(0)
 {
@@ -158,18 +161,27 @@ int StoredServer::load(QString& name)
     }
 
     this->m_username = settings.value("username").toString();
+    this->m_groupname = settings.value("groupname").toString();
     this->m_batch_mode = settings.value("batch", false).toBool();
     this->m_proxy = settings.value("proxy", false).toBool();
     this->m_disable_udp = settings.value("disable-udp", false).toBool();
     this->m_minimize_on_connect = settings.value("minimize-on-connect", false).toBool();
     this->m_reconnect_timeout = settings.value("reconnect-timeout", 300).toInt();
     this->m_dtls_attempt_period = settings.value("dtls_attempt_period", 25).toInt();
+    this->m_vpnc_script = settings.value("vpnc-script", QString::fromLatin1(DEFAULT_VPNC_SCRIPT)).toString();
+    if (this->m_vpnc_script.isEmpty()) {
+        this->m_vpnc_script = QString::fromLatin1(DEFAULT_VPNC_SCRIPT);
+    }
+    this->m_csd_wrapper = settings.value("csd-wrapper").toString();
+    this->m_csd_user = settings.value("csd-user", QStringLiteral("nobody")).toString();
+    if (this->m_csd_user.isEmpty()) {
+        this->m_csd_user = QStringLiteral("nobody");
+    }
 
     bool ret = false;
     int rval = 0;
 
     if (this->m_batch_mode == true) {
-        this->m_groupname = settings.value("groupname").toString();
         ret = CryptData::decode(this->m_servername,
             settings.value("password").toByteArray(),
             this->m_password);
@@ -238,12 +250,15 @@ int StoredServer::save()
     settings.setValue("minimize-on-connect", this->m_minimize_on_connect);
     settings.setValue("reconnect-timeout", this->m_reconnect_timeout);
     settings.setValue("dtls_attempt_period", this->m_dtls_attempt_period);
+    settings.setValue("vpnc-script", this->m_vpnc_script);
+    settings.setValue("csd-wrapper", this->m_csd_wrapper);
+    settings.setValue("csd-user", this->m_csd_user);
     settings.setValue("username", this->m_username);
+    settings.setValue("groupname", this->m_groupname);
 
     if (this->m_batch_mode == true) {
         settings.setValue("password",
             CryptData::encode(this->m_servername, this->m_password));
-        settings.setValue("groupname", this->m_groupname);
     }
 
     QByteArray data;
@@ -401,6 +416,36 @@ void StoredServer::set_dtls_reconnect_timeout(const int timeout)
     m_dtls_attempt_period = timeout;
 }
 
+const QString& StoredServer::get_vpnc_script() const
+{
+    return m_vpnc_script;
+}
+
+void StoredServer::set_vpnc_script(const QString& path)
+{
+    m_vpnc_script = path;
+}
+
+const QString& StoredServer::get_csd_wrapper() const
+{
+    return m_csd_wrapper;
+}
+
+void StoredServer::set_csd_wrapper(const QString& path)
+{
+    m_csd_wrapper = path;
+}
+
+const QString& StoredServer::get_csd_user() const
+{
+    return m_csd_user;
+}
+
+void StoredServer::set_csd_user(const QString& user)
+{
+    m_csd_user = user;
+}
+
 QString StoredServer::get_token_str()
 {
     return this->m_token_string;
@@ -431,10 +476,9 @@ void StoredServer::set_protocol_id(const int id)
     m_protocol_id = id;
 }
 
-const char* StoredServer::get_protocol_name() const
+QByteArray StoredServer::get_protocol_name() const
 {
-    QByteArray data{ m_protocol_name.toLatin1() };
-    return data.data();
+    return m_protocol_name.toLatin1();
 }
 
 void StoredServer::set_protocol_name(const QString name)

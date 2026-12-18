@@ -131,11 +131,13 @@ bool CryptData::decode(QString& txt, QByteArray _enc, QString& res)
 
 QByteArray CryptData::encode(QString& txt, QString password)
 {
+    Q_UNUSED(txt);
     return password.toUtf8();
 }
 
 bool CryptData::decode(QString& txt, QByteArray _enc, QString& res)
 {
+    Q_UNUSED(txt);
     res = QString::fromUtf8(_enc);
     return true;
 }

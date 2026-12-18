@@ -3,18 +3,18 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt5 5.11 REQUIRED COMPONENTS Core Gui Widgets Network)
+set(QT6_COMPONENTS Core Gui Widgets Network Concurrent StateMachine)
+if(ENABLE_WEBVIEW)
+    list(APPEND QT6_COMPONENTS WebEngineWidgets)
+endif()
+find_package(Qt6 6.2 REQUIRED COMPONENTS ${QT6_COMPONENTS})
 if(MINGW)
-    get_target_property(_qwindows_dll Qt5::QWindowsIntegrationPlugin LOCATION)
-    if(NOT Qt5Core_VERSION STRLESS "5.10")
-        get_target_property(_qwinstyle_dylib Qt5::QWindowsVistaStylePlugin LOCATION)
-    endif()
+    get_target_property(_qwindows_dll Qt6::QWindowsIntegrationPlugin LOCATION)
+    get_target_property(_qwinstyle_dylib Qt6::QWindowsVistaStylePlugin LOCATION)
 endif()
 if(APPLE)
-    get_target_property(_qcocoa_dylib Qt5::QCocoaIntegrationPlugin LOCATION)
-    if(NOT Qt5Core_VERSION STRLESS "5.10")
-        get_target_property(_qmacstyle_dylib Qt5::QMacStylePlugin LOCATION)
-    endif()
+    get_target_property(_qcocoa_dylib Qt6::QCocoaIntegrationPlugin LOCATION)
+    get_target_property(_qmacstyle_dylib Qt6::QMacStylePlugin LOCATION)
 endif()
 
 # macOS & GNU/Linux dependencies
@@ -36,8 +36,6 @@ if(UNIX)
         message(FATAL_ERROR "Libraru 'OpenConnect' not found! Install it vie e.g. 'brew install openconnect or 'dnf install openconnect'")
     endif()
     
-    #find_package(spdlog CONFIG REQUIRED)
-    
     set(CMAKE_THREAD_PREFER_PTHREAD ON)
     find_package(Threads REQUIRED)
 
@@ -54,6 +52,8 @@ if(UNIX)
         mark_as_advanced(SECURITY_LIBRARY)
     endif()
 endif()
+
+find_package(spdlog CONFIG REQUIRED)
 
 # mingw32/mingw64 and other external dependencies
 include(ProjectExternals)

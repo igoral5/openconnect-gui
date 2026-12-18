@@ -80,6 +80,15 @@ public:
     int get_dtls_reconnect_timeout() const;
     void set_dtls_reconnect_timeout(const int timeout);
 
+    const QString& get_vpnc_script() const;
+    void set_vpnc_script(const QString& path);
+
+    const QString& get_csd_wrapper() const;
+    void set_csd_wrapper(const QString& path);
+
+    const QString& get_csd_user() const;
+    void set_csd_user(const QString& user);
+
     QString get_token_str();
     void set_token_str(const QString& str);
 
@@ -89,7 +98,7 @@ public:
     int get_protocol_id() const;
     void set_protocol_id(const int id);
 
-    const char* get_protocol_name() const;
+    QByteArray get_protocol_name() const;
     void set_protocol_name(const QString name);
 
     unsigned get_server_hash(QByteArray& hash) const;
@@ -111,6 +120,9 @@ private:
     bool m_disable_udp;
     int m_reconnect_timeout;
     int m_dtls_attempt_period;
+    QString m_vpnc_script;
+    QString m_csd_wrapper;
+    QString m_csd_user;
     QString m_username;
     QString m_password;
     QString m_groupname;

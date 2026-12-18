@@ -33,6 +33,9 @@ static int store_cb(const char* db_name,
     time_t expiration,
     const gnutls_datum_t* pubkey)
 {
+    Q_UNUSED(host);
+    Q_UNUSED(service);
+    Q_UNUSED(expiration);
     char output[MAX_HASH_LEN];
     int ret = gnutls_hash_fast(HASH, pubkey->data, pubkey->size, output);
     if (ret < 0) {
@@ -52,6 +55,8 @@ static int verify_cb(const char* db_name,
     const char* service,
     const gnutls_datum_t* pubkey)
 {
+    Q_UNUSED(host);
+    Q_UNUSED(service);
     const gtdb* tdb = reinterpret_cast<const gtdb*>(db_name);
     QByteArray ahash;
     unsigned algo = tdb->ss->get_server_hash(ahash);

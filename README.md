@@ -15,9 +15,11 @@ Look to [OpenConnect-GUI](http://openconnect.github.io/openconnect-gui/) project
 ## Supported Platforms
 - Microsoft Windows 7 and newer
 - macOS 10.12 and newer
+- GNU/Linux
 
 ## Development info
 - [Software requirements](docs/sw_requirements.md)
+- [GNU/Linux notes](docs/linux.md)
 - [Development with QtCreator](docs/dev_QtCreator.md)
 - [Command line compilation](docs/dev_commandLine.md)
 

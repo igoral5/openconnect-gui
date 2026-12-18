@@ -47,10 +47,8 @@ private slots:
     void on_caCertClear_clicked();
     void on_serverCertClear_clicked();
     void on_tokenClear_clicked();
-    void on_groupnameClear_clicked();
     void on_loadWinCert_clicked();
 
-    void on_groupnameEdit_textChanged(const QString& arg1);
     void on_caCertEdit_textChanged(const QString& arg1);
     void on_serverCertHash_textChanged(const QString& arg1);
     void on_tokenEdit_textChanged(const QString& arg1);
@@ -61,8 +59,12 @@ private slots:
 
     void on_resetWinCertSelection_clicked();
 
+    void on_vpncScriptButton_clicked();
+    void on_csdWrapperButton_clicked();
+
 private:
     void load_win_certs();
+    void updateGroupnameFromGateway();
 
     struct win_cert_st {
         QString label;

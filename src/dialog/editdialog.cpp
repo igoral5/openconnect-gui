@@ -20,9 +20,11 @@
 #include "editdialog.h"
 #include "VpnProtocolModel.h"
 #include "common.h"
+#include "config.h"
 #include "server_storage.h"
 #include "ui_editdialog.h"
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QItemSelectionModel>
 #include <QListWidget>
 #include <QMessageBox>
@@ -57,9 +59,9 @@ static int token_tab(int mode)
 }
 
 static int token_rtab[] = {
-    [0] = OC_TOKEN_MODE_HOTP,
-    [1] = OC_TOKEN_MODE_TOTP,
-    [2] = OC_TOKEN_MODE_STOKEN
+    OC_TOKEN_MODE_HOTP,
+    OC_TOKEN_MODE_TOTP,
+    OC_TOKEN_MODE_STOKEN
 };
 
 void EditDialog::load_win_certs()
@@ -136,9 +138,11 @@ EditDialog::EditDialog(QString server, QWidget* parent)
     if (txt.isEmpty() == true) {
         ui->nameEdit->setText(server);
     }
-    ui->groupnameEdit->setText(ss->get_groupname());
     ui->usernameEdit->setText(ss->get_username());
     ui->gatewayEdit->setText(ss->get_servername());
+    connect(ui->gatewayEdit, &QLineEdit::textChanged,
+        this, &EditDialog::updateGroupnameFromGateway);
+    updateGroupnameFromGateway();
     ui->userCertHash->setText(ss->get_client_cert_hash());
     ui->caCertHash->setText(ss->get_ca_cert_hash());
     ui->batchModeBox->setChecked(ss->get_batch_mode());
@@ -147,6 +151,9 @@ EditDialog::EditDialog(QString server, QWidget* parent)
     ui->disableUdpBox->setChecked(ss->get_disable_udp());
     ui->reconnectTimeoutSpinBox->setValue(ss->get_reconnect_timeout());
     ui->dtlsAttemptPeriodSpinBox->setValue(ss->get_dtls_reconnect_timeout());
+    ui->vpncScriptEdit->setText(ss->get_vpnc_script());
+    ui->csdWrapperEdit->setText(ss->get_csd_wrapper());
+    ui->csdUserEdit->setText(ss->get_csd_user());
 
     // Load the windows certificates
     load_win_certs();
@@ -237,12 +244,32 @@ void EditDialog::on_buttonBox_accepted()
     ss->set_label(ui->nameEdit->text());
     ss->set_username(ui->usernameEdit->text());
     ss->set_servername(ui->gatewayEdit->text());
+    ss->set_groupname(authGroupFromUrl(ui->gatewayEdit->text()));
     ss->set_batch_mode(ui->batchModeBox->isChecked());
     ss->set_minimize(ui->minimizeBox->isChecked());
     ss->set_proxy(ui->useProxyBox->isChecked());
     ss->set_disable_udp(ui->disableUdpBox->isChecked());
     ss->set_reconnect_timeout(ui->reconnectTimeoutSpinBox->value());
     ss->set_dtls_reconnect_timeout(ui->dtlsAttemptPeriodSpinBox->value());
+
+    QString vpncScript = ui->vpncScriptEdit->text().trimmed();
+    if (vpncScript.isEmpty()) {
+        vpncScript = QString::fromLatin1(DEFAULT_VPNC_SCRIPT);
+    } else {
+        vpncScript = QFileInfo(vpncScript).absoluteFilePath();
+    }
+    ss->set_vpnc_script(vpncScript);
+
+    QString csdWrapper = ui->csdWrapperEdit->text().trimmed();
+    if (!csdWrapper.isEmpty()) {
+        csdWrapper = QFileInfo(csdWrapper).absoluteFilePath();
+    }
+    ss->set_csd_wrapper(csdWrapper);
+    QString csdUser = ui->csdUserEdit->text().trimmed();
+    if (csdUser.isEmpty()) {
+        csdUser = QStringLiteral("nobody");
+    }
+    ss->set_csd_user(csdUser);
 
     int type = ui->tokenBox->currentIndex();
     if (type != -1 && ui->tokenEdit->text().isEmpty() == false) {
@@ -326,10 +353,10 @@ void EditDialog::on_tokenClear_clicked()
     ui->tokenEdit->clear();
 }
 
-void EditDialog::on_groupnameClear_clicked()
+void EditDialog::updateGroupnameFromGateway()
 {
-    ss->clear_groupname();
-    ui->groupnameEdit->clear();
+    const QString group = authGroupFromUrl(ui->gatewayEdit->text());
+    ui->groupnameValue->setText(group.isEmpty() ? QStringLiteral("—") : group);
 }
 
 void EditDialog::on_loadWinCert_clicked()
@@ -342,11 +369,6 @@ void EditDialog::on_loadWinCert_clicked()
     st = this->winCerts.at(idx);
     ui->userCertEdit->setText(st.cert_url);
     ui->userKeyEdit->setText(st.key_url);
-}
-
-void EditDialog::on_groupnameEdit_textChanged(const QString& arg1)
-{
-    ui->groupnameClear->setEnabled(!arg1.isEmpty());
 }
 
 void EditDialog::on_caCertEdit_textChanged(const QString& arg1)
@@ -385,4 +407,26 @@ void EditDialog::on_resetWinCertSelection_clicked()
 
     on_userCertClear_clicked();
     on_userKeyClear_clicked();
+}
+
+void EditDialog::on_vpncScriptButton_clicked()
+{
+    const QString current = ui->vpncScriptEdit->text().trimmed();
+    const QString startDir = current.isEmpty() ? QString() : QFileInfo(current).absolutePath();
+    const QString filename = QFileDialog::getOpenFileName(this,
+        tr("Select VPNC script"), startDir);
+    if (!filename.isEmpty()) {
+        ui->vpncScriptEdit->setText(filename);
+    }
+}
+
+void EditDialog::on_csdWrapperButton_clicked()
+{
+    const QString current = ui->csdWrapperEdit->text().trimmed();
+    const QString startDir = current.isEmpty() ? QString() : QFileInfo(current).absolutePath();
+    const QString filename = QFileDialog::getOpenFileName(this,
+        tr("Select CSD wrapper"), startDir);
+    if (!filename.isEmpty()) {
+        ui->csdWrapperEdit->setText(filename);
+    }
 }

@@ -45,9 +45,10 @@ if(NOT WIN32)
 					OUTPUT_VARIABLE output
 					ERROR_VARIABLE output
 				)
-				string(REGEX MATCH "default: \".*\"" vpnc-script-location "${output}")
-				string(REPLACE "default: " "" vpnc-script-location ${vpnc-script-location})
-				string(REPLACE "\"" "" OPENCONNECT_VPNC_SCRIPT ${vpnc-script-location})
+				string(REGEX MATCH "/[^\" \r\n]*vpnc-script[^\" \r\n]*" vpnc-script-location "${output}")
+				if(vpnc-script-location)
+					set(OPENCONNECT_VPNC_SCRIPT "${vpnc-script-location}")
+				endif()
 			endif()
 		endif()
 	endif()

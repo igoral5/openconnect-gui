@@ -46,7 +46,7 @@
      <item row="1" column="1">
       <widget class="QLineEdit" name="gatewayEdit">
        <property name="toolTip">
-        <string>Specify the hostname to connect to; a port may be specified after the host separated with a colon ':'</string>
+        <string>Specify the hostname to connect to; a port may be specified after the host separated with a colon ':'. The authentication group is taken from the URL path, e.g. https://vpn.example.com/group</string>
        </property>
        <property name="statusTip">
         <string/>
@@ -76,40 +76,27 @@
      <item row="3" column="0">
       <widget class="QLabel" name="groupnameLabel">
        <property name="text">
-        <string>Groupname</string>
+        <string>Groupname (from URL)</string>
        </property>
       </widget>
      </item>
      <item row="3" column="1">
-      <layout class="QHBoxLayout" name="groupnameLayout">
-       <item>
-        <widget class="QLineEdit" name="groupnameEdit">
-         <property name="styleSheet">
-          <string notr="true">background-color:&quot;transparent&quot;</string>
-         </property>
-         <property name="frame">
-          <bool>false</bool>
-         </property>
-         <property name="readOnly">
-          <bool>true</bool>
-         </property>
-        </widget>
-       </item>
-       <item>
-        <widget class="QToolButton" name="groupnameClear">
-         <property name="enabled">
-          <bool>false</bool>
-         </property>
-         <property name="text">
-          <string/>
-         </property>
-         <property name="icon">
-          <iconset resource="../openconnect-gui.qrc">
-           <normaloff>:/images/trashcan.png</normaloff>:/images/trashcan.png</iconset>
-         </property>
-        </widget>
-       </item>
-      </layout>
+      <widget class="QLabel" name="groupnameValue">
+       <property name="font">
+        <font>
+         <italic>true</italic>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>Authentication group is taken from the gateway URL path, e.g. https://vpn.example.com/group</string>
+       </property>
+       <property name="text">
+        <string/>
+       </property>
+       <property name="textInteractionFlags">
+        <set>Qt::NoTextInteraction</set>
+       </property>
+      </widget>
      </item>
      <item row="4" column="0">
       <widget class="QLabel" name="caCertificateLabel">
@@ -431,7 +418,7 @@
          <height>48</height>
         </rect>
        </property>
-       <layout class="QVBoxLayout" name="verticalLayout">
+       <layout class="QVBoxLayout" name="winCertLayout">
         <item>
          <widget class="QToolButton" name="loadWinCert">
           <property name="enabled">
@@ -512,6 +499,79 @@ The default timeout is 300 seconds, which means that openconnect can recover VPN
           </property>
          </widget>
         </item>
+        <item row="2" column="0">
+         <widget class="QLabel" name="vpncScriptLabel">
+          <property name="text">
+           <string>VPNC script</string>
+          </property>
+         </widget>
+        </item>
+        <item row="2" column="1">
+         <layout class="QHBoxLayout" name="vpncScriptLayout">
+          <item>
+           <widget class="QToolButton" name="vpncScriptButton">
+            <property name="text">
+             <string>...</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLineEdit" name="vpncScriptEdit">
+            <property name="toolTip">
+             <string>Path to vpnc-script used to configure tunnel, routing and DNS. Default: /etc/vpnc/vpnc-script</string>
+            </property>
+            <property name="placeholderText">
+             <string>/etc/vpnc/vpnc-script</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item row="3" column="0">
+         <widget class="QLabel" name="csdWrapperLabel">
+          <property name="text">
+           <string>CSD wrapper</string>
+          </property>
+         </widget>
+        </item>
+        <item row="3" column="1">
+         <layout class="QHBoxLayout" name="csdWrapperLayout">
+          <item>
+           <widget class="QToolButton" name="csdWrapperButton">
+            <property name="text">
+             <string>...</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLineEdit" name="csdWrapperEdit">
+            <property name="toolTip">
+             <string>Path to CSD wrapper script (e.g. /usr/libexec/openconnect/csd-post.sh). Leave empty to disable CSD.</string>
+            </property>
+            <property name="placeholderText">
+             <string>/usr/libexec/openconnect/csd-post.sh</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item row="4" column="0">
+         <widget class="QLabel" name="csdUserLabel">
+          <property name="text">
+           <string>CSD user</string>
+          </property>
+         </widget>
+        </item>
+        <item row="4" column="1">
+         <widget class="QLineEdit" name="csdUserEdit">
+          <property name="toolTip">
+           <string>User to run the CSD wrapper as. Default: nobody</string>
+          </property>
+          <property name="placeholderText">
+           <string>nobody</string>
+          </property>
+         </widget>
+        </item>
        </layout>
       </item>
       <item>
@@ -574,7 +634,6 @@ The default timeout is 300 seconds, which means that openconnect can recover VPN
   <tabstop>nameEdit</tabstop>
   <tabstop>gatewayEdit</tabstop>
   <tabstop>usernameEdit</tabstop>
-  <tabstop>groupnameClear</tabstop>
   <tabstop>caCertButton</tabstop>
   <tabstop>caCertEdit</tabstop>
   <tabstop>caCertClear</tabstop>

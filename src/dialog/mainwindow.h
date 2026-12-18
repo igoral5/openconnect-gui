@@ -42,7 +42,8 @@ extern "C" {
 }
 
 class LogDialog;
-class QStateMachine;
+class QHideEvent;
+class QShowEvent;
 
 namespace Ui {
 class MainWindow;
@@ -62,6 +63,7 @@ public:
 
     void updateStats(const struct oc_stats* stats, QString dtls);
     void reload_settings();
+    void restoreFromTray();
 
     void vpn_status_changed(int connected);
     void vpn_status_changed(int connected,
@@ -104,9 +106,16 @@ signals:
 private slots:
     void createLogDialog();
 
+protected:
+    void changeEvent(QEvent* e) override;
+    void showEvent(QShowEvent* e) override;
+    void hideEvent(QHideEvent* e) override;
+
 private:
     static QString normalize_byte_size(uint64_t bytes);
     void createTrayIcon();
+    void minimizeToTray();
+    void updateWindowStateActions();
 
     void readSettings();
     void writeSettings();
@@ -126,8 +135,7 @@ private:
     QString cstp_cipher;
     QString dtls_cipher;
 
-    QStateMachine* m_appWindowStateMachine;
-    QSystemTrayIcon* m_trayIcon;
+    QSystemTrayIcon* m_trayIcon{ nullptr };
     QMenu* m_trayIconMenu;
     QMenu* m_trayIconMenuConnections;
     QAction* m_disconnectAction;

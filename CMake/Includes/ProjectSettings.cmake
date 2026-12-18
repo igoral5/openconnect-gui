@@ -11,6 +11,7 @@ else()
 endif()
 option(PROJ_PKCS11 "Enable PKCS11" ON)
 option(PROJ_INI_SETTINGS "Store the settings in INI files." OFF)
+option(ENABLE_WEBVIEW "Enable embedded Qt WebEngine SSO login browser" ON)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 

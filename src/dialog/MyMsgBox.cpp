@@ -19,6 +19,8 @@
 
 #include "MyMsgBox.h"
 
+#include <QPushButton>
+
 MyMsgBox::MyMsgBox(QWidget* w, QString t1, QString t2, QString oktxt)
     : w(w)
     , t1(t1)
@@ -48,15 +50,12 @@ bool MyMsgBox::event(QEvent* ev)
         QMessageBox* msgBox = new QMessageBox(w);
         msgBox->setText(t1);
         msgBox->setInformativeText(t2);
-        msgBox->setStandardButtons(QMessageBox::Cancel | QMessageBox::Ok);
-        msgBox->setDefaultButton(QMessageBox::Cancel);
-        msgBox->setButtonText(QMessageBox::Ok, oktxt);
+        QPushButton* okButton = msgBox->addButton(oktxt, QMessageBox::AcceptRole);
+        QPushButton* cancelButton = msgBox->addButton(QMessageBox::Cancel);
+        msgBox->setDefaultButton(cancelButton);
 
-        if (msgBox->exec() == QMessageBox::Cancel) {
-            res = false;
-        } else {
-            res = true;
-        }
+        msgBox->exec();
+        res = (msgBox->clickedButton() == okButton);
 
         delete msgBox;
         mutex.unlock();

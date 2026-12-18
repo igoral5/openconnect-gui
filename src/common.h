@@ -55,6 +55,32 @@ extern "C" {
 #endif
 
 #include <QString>
+#include <QUrl>
+
+/* Authentication group is encoded in the gateway URL path:
+   https://vpn.example.com/<group> */
+inline QString authGroupFromUrl(const QString& urlText)
+{
+    QString text = urlText.trimmed();
+    if (text.isEmpty()) {
+        return QString();
+    }
+    if (!text.contains(QLatin1String("://"))) {
+        text.prepend(QLatin1String("https://"));
+    }
+    const QUrl url(text);
+    if (!url.isValid()) {
+        return QString();
+    }
+    QString path = url.path();
+    while (path.startsWith(QLatin1Char('/'))) {
+        path.remove(0, 1);
+    }
+    while (path.endsWith(QLatin1Char('/'))) {
+        path.chop(1);
+    }
+    return path;
+}
 
 inline bool is_url(const QString& str)
 {

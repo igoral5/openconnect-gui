@@ -5,6 +5,7 @@ set_property(SOURCE timestamp.cpp PROPERTY SKIP_AUTOGEN ON)
 set(${PROJECT_NAME}_SRCS
     ${PROJECT_NAME}.cpp
     ${PROJECT_NAME}.qrc
+    browser.cpp
     cert.cpp
     config.h.in
     cryptdata.cpp
@@ -34,6 +35,13 @@ set(${PROJECT_NAME}_SRCS
 
     FileLogger.cpp
 )
+
+if(ENABLE_WEBVIEW)
+    list(APPEND ${PROJECT_NAME}_SRCS
+        ssowebview.cpp
+        ssowebview.h
+    )
+endif()
 
 set_source_files_properties(
     ${PROJECT_NAME}.cpp
@@ -134,14 +142,19 @@ endif()
 # common stuff to link...
 target_link_libraries (${PROJECT_NAME}
     spdlog::spdlog
-    qt-solutions::qtsingleapplication
 
-    Qt5::Core
-    Qt5::Gui
-    Qt5::Widgets
-    Qt5::Network
-    #??? Qt5::QMacStylePlugin
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+    Qt6::Network
+    Qt6::Concurrent
+    Qt6::StateMachine
 )
+
+if(ENABLE_WEBVIEW)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE OPENCONNECT_GUI_ENABLE_WEBVIEW=1)
+    target_link_libraries(${PROJECT_NAME} Qt6::WebEngineWidgets)
+endif()
 
 if(UNIX)
     target_link_libraries(${PROJECT_NAME}
@@ -165,10 +178,12 @@ install(TARGETS ${PROJECT_NAME}
 )
 
 # fixup the bundle
-get_target_property(QT_LIBRARY_DIR Qt5::Core LOCATION)
-get_filename_component(QT_LIBRARY_DIR ${QT_LIBRARY_DIR} PATH)
-get_filename_component(QT_LIBRARY_DIR "${QT_LIBRARY_DIR}/.." ABSOLUTE)
-list(APPEND libSearchDirs ${QT_LIBRARY_DIR})
+if(MINGW OR APPLE)
+    get_target_property(QT_LIBRARY_DIR Qt6::Core LOCATION)
+    get_filename_component(QT_LIBRARY_DIR ${QT_LIBRARY_DIR} PATH)
+    get_filename_component(QT_LIBRARY_DIR "${QT_LIBRARY_DIR}/.." ABSOLUTE)
+    list(APPEND libSearchDirs ${QT_LIBRARY_DIR})
+endif()
 
 if(MINGW)
     set(APPS "\${CMAKE_INSTALL_PREFIX}/${PROJECT_NAME}.exe")
@@ -188,13 +203,11 @@ if(MINGW)
     )
 
     set(additionalLib ${_qwindows_dll})
-    if(NOT Qt5Core_VERSION STRLESS "5.10")
-        install(FILES
-            ${_qwinstyle_dylib}
-            DESTINATION plugins/styles
-            COMPONENT App
-        )
-    endif()
+    install(FILES
+        ${_qwinstyle_dylib}
+        DESTINATION plugins/styles
+        COMPONENT App
+    )
 elseif(APPLE)
     set(APPS "\${CMAKE_INSTALL_PREFIX}/${PROJECT_NAME}.app")
     list(APPEND libSearchDirs "")
@@ -206,17 +219,15 @@ elseif(APPLE)
         COMPONENT App
     )
     set(additionalLib \${CMAKE_INSTALL_PREFIX}/${PROJECT_NAME}.app/Contents/PlugIns/platforms/libqcocoa.dylib)
-    if(NOT Qt5Core_VERSION STRLESS "5.10")
-        install(FILES
-            ${_qmacstyle_dylib}
-            DESTINATION ${PROJECT_NAME}.app/Contents/PlugIns/styles
-            COMPONENT App
-        )
-        set(additionalLib
-            ${additionalLib}
-            \${CMAKE_INSTALL_PREFIX}/${PROJECT_NAME}.app/Contents/PlugIns/styles/libqmacstyle.dylib
-        )
-    endif()
+    install(FILES
+        ${_qmacstyle_dylib}
+        DESTINATION ${PROJECT_NAME}.app/Contents/PlugIns/styles
+        COMPONENT App
+    )
+    set(additionalLib
+        ${additionalLib}
+        \${CMAKE_INSTALL_PREFIX}/${PROJECT_NAME}.app/Contents/PlugIns/styles/libqmacstyle.dylib
+    )
     install(FILES
         ${CMAKE_SOURCE_DIR}/bundle/qt.conf
         DESTINATION ${PROJECT_NAME}.app/Contents/Resources
@@ -226,11 +237,13 @@ else()
     message(STATUS "Nothing to bundle...")
 endif()
 
-install(CODE "
-    include(BundleUtilities)
-    if(APPLE)
-        set(BU_CHMOD_BUNDLE_ITEMS on)
-    endif()
-    fixup_bundle(\"${APPS}\" \"${additionalLib}\" \"${libSearchDirs}\")
-    " DESTINATION . COMPONENT App
-)
+if(MINGW OR APPLE)
+    install(CODE "
+        include(BundleUtilities)
+        if(APPLE)
+            set(BU_CHMOD_BUNDLE_ITEMS on)
+        endif()
+        fixup_bundle(\"${APPS}\" \"${additionalLib}\" \"${libSearchDirs}\")
+        " DESTINATION . COMPONENT App
+    )
+endif()

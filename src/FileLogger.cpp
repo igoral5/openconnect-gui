@@ -1,5 +1,7 @@
 #include "FileLogger.h"
 
+#include <spdlog/spdlog.h>
+
 #include <QApplication>
 #include <QDateTime>
 #include <QDir>

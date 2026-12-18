@@ -19,6 +19,8 @@
 
 #include "MyCertMsgBox.h"
 
+#include <QPushButton>
+
 MyCertMsgBox::MyCertMsgBox(QWidget* w, QString t1, QString t2, QString oktxt, QString details)
     : w(w)
     , t1(t1)
@@ -49,16 +51,13 @@ bool MyCertMsgBox::event(QEvent* ev)
 
         msgBox->setText(t1);
         msgBox->setInformativeText(t2);
-        msgBox->setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
-        msgBox->setDefaultButton(QMessageBox::Cancel);
-        msgBox->setButtonText(QMessageBox::Ok, oktxt);
+        QPushButton* okButton = msgBox->addButton(oktxt, QMessageBox::AcceptRole);
+        QPushButton* cancelButton = msgBox->addButton(QMessageBox::Cancel);
+        msgBox->setDefaultButton(cancelButton);
         msgBox->setDetailedText(details);
 
-        if (msgBox->exec() == QMessageBox::Cancel) {
-            res = false;
-        } else {
-            res = true;
-        }
+        msgBox->exec();
+        res = (msgBox->clickedButton() == okButton);
 
         delete msgBox;
         mutex.unlock();

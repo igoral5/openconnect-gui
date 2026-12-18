@@ -35,15 +35,17 @@ extern "C" {
 }
 #include <spdlog/spdlog.h>
 
+#include "browser.h"
+#include "common.h"
+
 #include <QCloseEvent>
 #include <QDateTime>
-#include <QDesktopServices>
 #include <QDialog>
-#include <QEventTransition>
 #include <QFileSelector>
 #include <QFutureWatcher>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
 #include <QSignalTransition>
 #include <QStateMachine>
@@ -106,9 +108,8 @@ MainWindow::MainWindow(QWidget* parent, const QString profileName)
     ui->iconLabel->setPixmap(OFF_ICON);
     QNetworkProxyFactory::setUseSystemConfiguration(true);
 
-    if (QSystemTrayIcon::isSystemTrayAvailable()) {
-        createTrayIcon();
-
+    createTrayIcon();
+    if (m_trayIcon != nullptr) {
         connect(m_trayIcon, &QSystemTrayIcon::activated,
             this, &MainWindow::iconActivated);
 
@@ -119,7 +120,6 @@ MainWindow::MainWindow(QWidget* parent, const QString profileName)
         m_trayIcon->show();
     } else {
         Logger::instance().addMessage(QLatin1String("System doesn't support tray icon"));
-        m_trayIcon = nullptr;
     }
 
     // TODO: initial state machine
@@ -211,103 +211,14 @@ MainWindow::MainWindow(QWidget* parent, const QString profileName)
     ui->serverListControl->setMenu(serverProfilesMenu);
 
     readSettings();
-    // TODO: initial app window state machine
-    m_appWindowStateMachine = new QStateMachine(this);
 
-    QState* s111_normalWindow = new QState();
-    m_appWindowStateMachine->addState(s111_normalWindow);
-    s111_normalWindow->assignProperty(ui->actionRestore, "enabled", false);
-    s111_normalWindow->assignProperty(ui->actionMinimize, "enabled", true);
-
-    QState* s112_minimizedWindow = new QState();
-    m_appWindowStateMachine->addState(s112_minimizedWindow);
-    connect(s112_minimizedWindow, &QState::entered, [=]() {
-        showMinimized();
-        if (ui->actionMinimizeToTheNotificationArea->isChecked()) {
-            QTimer::singleShot(10, this, SLOT(hide()));
-        }
-    });
-    connect(s112_minimizedWindow, &QState::exited, [=]() {
-        this->showNormal();
-        if (ui->actionMinimizeToTheNotificationArea->isChecked()) {
-            show();
-            raise();
-            activateWindow();
-        }
-    });
-    s112_minimizedWindow->assignProperty(ui->actionRestore, "enabled", true);
-    s112_minimizedWindow->assignProperty(ui->actionMinimize, "enabled", false);
+    connect(ui->actionMinimize, &QAction::triggered, this, &MainWindow::minimizeToTray);
+    connect(ui->actionRestore, &QAction::triggered, this, &MainWindow::restoreFromTray);
 
     if (ui->actionStartMinimized->isChecked()) {
-        m_appWindowStateMachine->setInitialState(s112_minimizedWindow);
-    } else {
-        m_appWindowStateMachine->setInitialState(s111_normalWindow);
+        QTimer::singleShot(0, this, &MainWindow::minimizeToTray);
     }
-
-    // TODO: move outside...
-    class MinimizeEventTransition : public QEventTransition {
-    public:
-        MinimizeEventTransition(QMainWindow* mw, Qt::WindowState state)
-            : QEventTransition(mw, QEvent::WindowStateChange)
-            , m_mw(mw)
-            , m_state(state)
-        {
-        }
-
-    protected:
-        bool eventTest(QEvent* e) override
-        {
-            if (!QEventTransition::eventTest(e)) {
-                return false;
-            }
-            QStateMachine::WrappedEvent* we = static_cast<QStateMachine::WrappedEvent*>(e);
-            if (we->event()->type() == QEvent::WindowStateChange) {
-                return (m_mw->windowState() == m_state);
-            }
-            return false;
-        }
-
-    private:
-        QMainWindow* m_mw;
-        Qt::WindowState m_state;
-    };
-    // TODO: move outside...
-    class RestoreEventTransition : public QEventTransition {
-    public:
-        RestoreEventTransition(QMainWindow* mw, Qt::WindowState state)
-            : QEventTransition(mw, QEvent::WindowStateChange)
-            , m_mw(mw)
-            , m_state(state)
-        {
-        }
-
-    protected:
-        bool eventTest(QEvent* e) override
-        {
-            if (!QEventTransition::eventTest(e)) {
-                return false;
-            }
-            QStateMachine::WrappedEvent* we = static_cast<QStateMachine::WrappedEvent*>(e);
-            if (we->event()->type() == QEvent::WindowStateChange) {
-                return (m_mw->windowState() == m_state);
-            }
-            return false;
-        }
-
-    private:
-        QMainWindow* m_mw;
-        Qt::WindowState m_state;
-    };
-
-    MinimizeEventTransition* minimizeEvent = new MinimizeEventTransition(this, Qt::WindowMinimized);
-    minimizeEvent->setTargetState(s112_minimizedWindow);
-    s111_normalWindow->addTransition(minimizeEvent);
-
-    RestoreEventTransition* restoreEvent = new RestoreEventTransition(this, Qt::WindowNoState);
-    restoreEvent->setTargetState(s111_normalWindow);
-    s112_minimizedWindow->addTransition(restoreEvent);
-
-    m_appWindowStateMachine->start();
+    updateWindowStateActions();
 }
 
 static void term_thread(MainWindow* m, SOCKET* fd)
@@ -444,10 +355,12 @@ void MainWindow::changeStatus(int val)
         ui->connectionButton->setIcon(QIcon(":/images/process-stop.png"));
         ui->connectionButton->setText(tr("Disconnect"));
 
-        QFileSelector selector;
-        QIcon icon(selector.select(QStringLiteral(":/images/network-connected.png")));
-        icon.setIsMask(true);
-        m_trayIcon->setIcon(icon);
+        if (m_trayIcon) {
+            QFileSelector selector;
+            QIcon icon(selector.select(QStringLiteral(":/images/network-connected.png")));
+            icon.setIsMask(true);
+            m_trayIcon->setIcon(icon);
+        }
 
         this->ui->ipV4Label->setText(ip);
         this->ui->ipV6Label->setText(ip6);
@@ -458,13 +371,11 @@ void MainWindow::changeStatus(int val)
         timer->start(UPDATE_TIMER);
 
         if (this->minimize_on_connect) {
+            minimizeToTray();
             if (m_trayIcon) {
-                hide();
                 m_trayIcon->showMessage(QLatin1String("Connected"), QLatin1String("You were connected to ") + ui->serverList->currentText(),
                     QSystemTrayIcon::Information,
                     10000);
-            } else {
-                this->setWindowState(Qt::WindowMinimized);
             }
         }
     } else if (val == STATUS_CONNECTING) {
@@ -564,15 +475,13 @@ static void main_loop(VpnInfo* vpninfo, MainWindow* m)
             if (retries-- <= 0)
                 goto fail;
 
-            QString oldpass, oldgroup;
+            QString oldpass;
             bool reset_password = false;
             if (pass_was_empty != true) {
                 /* authentication failed in batch mode? switch to non
                  * batch and retry */
                 oldpass = vpninfo->ss->get_password();
-                oldgroup = vpninfo->ss->get_groupname();
                 vpninfo->ss->clear_password();
-                vpninfo->ss->clear_groupname();
                 retry = true;
                 reset_password = true;
                 Logger::instance().addMessage(QObject::tr("Authentication failed in batch mode, retrying with batch mode disabled"));
@@ -584,7 +493,6 @@ static void main_loop(VpnInfo* vpninfo, MainWindow* m)
              * may not have been a changed password, reset it */
             if (reset_password == true) {
                 vpninfo->ss->set_password(oldpass);
-                vpninfo->ss->set_groupname(oldgroup);
             }
 
             Logger::instance().addMessage(vpninfo->last_err);
@@ -656,6 +564,14 @@ void MainWindow::on_connectClicked()
     turl.setUrl("https://" + ss->get_servername());
     query.setUrl(turl);
 
+    QString connectUrl = ss->get_servername();
+    /* Authentication group comes from the gateway URL path (e.g. host/group). */
+    const QString groupname = authGroupFromUrl(connectUrl);
+    if (!groupname.isEmpty()) {
+        ss->set_groupname(groupname);
+        Logger::instance().addMessage(tr("Using authentication group: ") + groupname);
+    }
+
     /* ss is now deallocated by vpninfo */
     try {
         vpninfo = new VpnInfo(QStringLiteral("Open AnyConnect VPN Agent"), ss, this);
@@ -668,7 +584,7 @@ void MainWindow::on_connectClicked()
 
     this->minimize_on_connect = vpninfo->get_minimize();
 
-    vpninfo->parse_url(ss->get_servername().toLocal8Bit().data());
+    vpninfo->parse_url(connectUrl.toLocal8Bit().data());
 
     this->cmd_fd = vpninfo->get_cmd_fd();
     if (this->cmd_fd == INVALID_SOCKET) {
@@ -690,7 +606,7 @@ void MainWindow::on_connectClicked()
             if (url.isEmpty() == false) {
 
                 QString str;
-                if (proxies.at(0).user() != 0) {
+                if (!proxies.at(0).user().isEmpty()) {
                     str = proxies.at(0).user() + ":" + proxies.at(0).password() + "@";
                 }
                 str += proxies.at(0).hostName();
@@ -698,8 +614,11 @@ void MainWindow::on_connectClicked()
                     str += ":" + QString::number(proxies.at(0).port());
                 }
                 Logger::instance().addMessage(tr("Setting proxy to: ") + str);
-                // FIXME: ...
-                int ret = openconnect_set_http_proxy(vpninfo->vpninfo, str.toLatin1().data());
+                const int ret = openconnect_set_http_proxy(
+                    vpninfo->vpninfo, str.toLatin1().data());
+                if (ret != 0) {
+                    Logger::instance().addMessage(tr("Failed to set proxy: ") + str);
+                }
             }
         }
     }
@@ -715,10 +634,59 @@ fail: // LCA: remote 'fail' label :/
     return;
 }
 
+void MainWindow::changeEvent(QEvent* e)
+{
+    QMainWindow::changeEvent(e);
+    if (e->type() == QEvent::WindowStateChange) {
+        updateWindowStateActions();
+    }
+}
+
+void MainWindow::showEvent(QShowEvent* e)
+{
+    QMainWindow::showEvent(e);
+    updateWindowStateActions();
+}
+
+void MainWindow::hideEvent(QHideEvent* e)
+{
+    QMainWindow::hideEvent(e);
+    updateWindowStateActions();
+}
+
+void MainWindow::minimizeToTray()
+{
+    if (m_trayIcon != nullptr && ui->actionMinimizeToTheNotificationArea->isChecked()) {
+        hide();
+    } else {
+        showMinimized();
+    }
+    updateWindowStateActions();
+}
+
+void MainWindow::restoreFromTray()
+{
+    if (isMinimized()) {
+        showNormal();
+    } else {
+        show();
+    }
+    raise();
+    activateWindow();
+    updateWindowStateActions();
+}
+
+void MainWindow::updateWindowStateActions()
+{
+    const bool hiddenOrMinimized = isMinimized() || !isVisible();
+    ui->actionRestore->setEnabled(hiddenOrMinimized);
+    ui->actionMinimize->setEnabled(!hiddenOrMinimized);
+}
+
 void MainWindow::closeEvent(QCloseEvent* event)
 {
     if (m_trayIcon && m_trayIcon->isVisible() && ui->actionMinimizeTheApplicationInsteadOfClosing->isChecked()) {
-        this->showMinimized();
+        minimizeToTray();
         event->ignore();
     } else {
         event->accept();
@@ -837,8 +805,12 @@ void MainWindow::createTrayIcon()
     m_trayIconMenu->addSeparator();
     m_trayIconMenu->addAction(ui->actionQuit);
 
-    m_trayIcon = new QSystemTrayIcon(this);
-    m_trayIcon->setContextMenu(m_trayIconMenu);
+    if (QSystemTrayIcon::isSystemTrayAvailable()) {
+        m_trayIcon = new QSystemTrayIcon(this);
+        m_trayIcon->setContextMenu(m_trayIconMenu);
+    } else {
+        m_trayIcon = nullptr;
+    }
 }
 
 void MainWindow::iconActivated(QSystemTrayIcon::ActivationReason reason)
@@ -847,13 +819,12 @@ void MainWindow::iconActivated(QSystemTrayIcon::ActivationReason reason)
     case QSystemTrayIcon::Trigger:
     case QSystemTrayIcon::DoubleClick:
     case QSystemTrayIcon::MiddleClick:
-#ifdef Q_OS_WIN
-        if (isMinimized()) {
-            showNormal();
+        if (isMinimized() || !isVisible()) {
+            restoreFromTray();
         } else {
-            showMinimized();
+            raise();
+            activateWindow();
         }
-#endif
         break;
     default:
         break;
@@ -909,14 +880,15 @@ void MainWindow::on_actionRemoveSelectedProfile_triggered()
 {
     QMessageBox mbox;
     mbox.setText(tr("Are you sure you want to remove '%1' host?").arg(ui->serverList->currentText()));
-    mbox.setStandardButtons(QMessageBox::Cancel | QMessageBox::Ok);
-    mbox.setDefaultButton(QMessageBox::Cancel);
-    mbox.setButtonText(QMessageBox::Ok, tr("Remove"));
-    if (mbox.exec() == QMessageBox::Ok) {
+    QPushButton* removeButton = mbox.addButton(tr("Remove"), QMessageBox::AcceptRole);
+    QPushButton* cancelButton = mbox.addButton(QMessageBox::Cancel);
+    mbox.setDefaultButton(cancelButton);
+    mbox.exec();
+    if (mbox.clickedButton() == removeButton) {
         QSettings settings;
         QString prefix = PREFIX;
         for (const auto& key : settings.allKeys()) {
-            //qDebug() << key << ":" << QString(prefix + ui->serverList->currentText());
+            // qDebug() << key << ":" << QString(prefix + ui->serverList->currentText());
             if (key.startsWith(prefix + ui->serverList->currentText() + "/")) {
                 settings.remove(key);
             }
@@ -952,5 +924,5 @@ void MainWindow::on_actionAboutQt_triggered()
 
 void MainWindow::on_actionWebSite_triggered()
 {
-    QDesktopServices::openUrl(QUrl("https://openconnect.github.io/openconnect-gui"));
+    openUrlInBrowser(QUrl("https://openconnect.github.io/openconnect-gui"));
 }

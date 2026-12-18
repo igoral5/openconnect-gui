@@ -37,8 +37,9 @@ extern "C" {
 #include <QMessageBox>
 #endif
 #include <QCommandLineParser>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QSettings>
-#include <QtSingleApplication>
 
 #ifdef __MACH__
 #include <Security/Security.h>
@@ -48,8 +49,36 @@ extern "C" {
 #include <csignal>
 #include <cstdio>
 
+#ifdef _WIN32
+static qint64 currentUserId() { return 0; }
+#else
+#include <unistd.h>
+static qint64 currentUserId() { return static_cast<qint64>(getuid()); }
+#endif
+
+static QString instanceServerName()
+{
+    return QStringLiteral("%1-%2")
+        .arg(QCoreApplication::applicationName())
+        .arg(currentUserId());
+}
+
+static bool notifyRunningInstance(const QString& serverName)
+{
+    QLocalSocket socket;
+    socket.connectToServer(serverName);
+    if (!socket.waitForConnected(500)) {
+        return false;
+    }
+    socket.write("Wake up!");
+    socket.flush();
+    socket.waitForBytesWritten(500);
+    return true;
+}
+
 static void log_callback(int level, const char* str)
 {
+    Q_UNUSED(level);
     Logger::instance().addMessage(QString(str).trimmed(),
         Logger::MessageType::DEBUG,
         Logger::ComponentType::GNUTLS);
@@ -94,6 +123,7 @@ int pin_callback(void* userdata, int attempt, const char* token_url,
     const char* token_label, unsigned flags, char* pin,
     size_t pin_max)
 {
+    Q_UNUSED(attempt);
     QString type = QObject::tr("user");
     if (flags & GNUTLS_PIN_SO) {
         type = QObject::tr("security officer");
@@ -124,11 +154,13 @@ int pin_callback(void* userdata, int attempt, const char* token_url,
 int main(int argc, char* argv[])
 {
     qputenv("LOG2FILE", "1");
-
-#if !defined(Q_OS_MACOS)
-    QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+#ifndef _WIN32
+    /* QtWebEngine/Chromium refuses to start as root with the sandbox on;
+       the GUI is normally run under root to manage the TUN device. */
+    if (geteuid() == 0) {
+        qputenv("QTWEBENGINE_DISABLE_SANDBOX", "1");
+    }
 #endif
-    QApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
 
     qRegisterMetaType<Logger::Message>();
 
@@ -145,14 +177,44 @@ int main(int argc, char* argv[])
     QCoreApplication::setOrganizationName(appOrganizationName);
     QCoreApplication::setOrganizationDomain(appOrganizationDomain);
 
-    QtSingleApplication app(argc, argv);
-    if (app.isRunning()) {
-        QSettings settings;
-        if (settings.value(QLatin1Literal("Settings/singleInstanceMode"), true).toBool()) {
-            app.sendMessage("Wake up!");
+    QApplication app(argc, argv);
+
+    const QString instanceName = instanceServerName();
+    const bool singleInstanceMode
+        = QSettings().value(QLatin1String("Settings/singleInstanceMode"), true).toBool();
+    MainWindow* mainWindowPtr = nullptr;
+    QLocalServer instanceServer;
+    bool isPrimaryInstance = false;
+    if (singleInstanceMode) {
+        /* QLocalServer::listen() replaces an existing socket on Unix, so the
+           running instance has to be detected by connecting to it first. */
+        if (notifyRunningInstance(instanceName)) {
             return 0;
         }
+        instanceServer.setSocketOptions(QLocalServer::UserAccessOption);
+        QLocalServer::removeServer(instanceName);
+        isPrimaryInstance = instanceServer.listen(instanceName);
     }
+    if (isPrimaryInstance) {
+        QObject::connect(&instanceServer, &QLocalServer::newConnection,
+            [&instanceServer, &mainWindowPtr]() {
+                QLocalSocket* socket = instanceServer.nextPendingConnection();
+                if (socket == nullptr) {
+                    return;
+                }
+                socket->waitForReadyRead(300);
+                const QString message = QString::fromUtf8(socket->readAll());
+                if (!message.isEmpty()) {
+                    Logger::instance().addMessage(message);
+                }
+                if (mainWindowPtr != nullptr) {
+                    mainWindowPtr->restoreFromTray();
+                }
+                socket->disconnectFromServer();
+                socket->deleteLater();
+            });
+    }
+
     app.setApplicationDisplayName(appDescriptionLong);
     app.setQuitOnLastWindowClosed(false);
 
@@ -197,7 +259,7 @@ int main(int argc, char* argv[])
 
     const QString profileName{ parser.value(QLatin1String("server")) };
     MainWindow mainWindow(nullptr, profileName);
-    app.setActivationWindow(&mainWindow);
+    mainWindowPtr = &mainWindow;
 #ifdef PROJ_PKCS11
     gnutls_pkcs11_set_pin_function(pin_callback, &mainWindow);
 #endif
@@ -207,9 +269,5 @@ int main(int argc, char* argv[])
 #endif
 
     mainWindow.show();
-    QObject::connect(&app, &QtSingleApplication::messageReceived,
-        [&mainWindow](const QString& message) {
-            Logger::instance().addMessage(message);
-        });
     return app.exec();
 }

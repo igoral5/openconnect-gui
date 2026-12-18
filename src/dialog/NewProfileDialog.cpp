@@ -3,6 +3,7 @@
 
 #include "VpnProtocolModel.h"
 
+#include "common.h"
 #include "server_storage.h"
 
 #include <QPushButton>
@@ -24,6 +25,7 @@ NewProfileDialog::NewProfileDialog(QWidget* parent)
 
     ui->buttonBox->button(QDialogButtonBox::Save)->setEnabled(false);
     ui->buttonBox->button(QDialogButtonBox::SaveAll)->setEnabled(false);
+    updateGroupnameFromGateway();
 }
 
 NewProfileDialog::~NewProfileDialog()
@@ -74,7 +76,14 @@ void NewProfileDialog::on_lineEditGateway_textChanged(const QString& text)
         ui->lineEditName->setText(url.host());
     }
 
+    updateGroupnameFromGateway();
     updateButtons();
+}
+
+void NewProfileDialog::updateGroupnameFromGateway()
+{
+    const QString group = authGroupFromUrl(ui->lineEditGateway->text());
+    ui->groupnameValue->setText(group.isEmpty() ? QStringLiteral("—") : group);
 }
 
 #define PREFIX "server:"
@@ -116,6 +125,7 @@ void NewProfileDialog::on_buttonBox_accepted()
     auto ss{ std::make_unique<StoredServer>() };
     ss->set_label(ui->lineEditName->text());
     ss->set_servername(ui->lineEditGateway->text());
+    ss->set_groupname(authGroupFromUrl(ui->lineEditGateway->text()));
     ss->set_protocol_id(ui->protocolComboBox->currentIndex());
     ss->set_protocol_name(ui->protocolComboBox->currentData(Qt::UserRole + 1).toString());
     ss->save();

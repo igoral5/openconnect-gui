@@ -32,6 +32,7 @@ private slots:
 
 private:
     void updateButtons();
+    void updateGroupnameFromGateway();
 
     Ui::NewProfileDialog* ui;
 };

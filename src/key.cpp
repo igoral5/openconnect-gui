@@ -123,7 +123,7 @@ int Key::data_export(QByteArray& data)
     data.clear();
     if (this->url.isEmpty() == false) {
         /* export the URL */
-        data.append(this->url);
+        data.append(this->url.toLatin1());
         return 0;
     }
 
@@ -201,7 +201,9 @@ int Key::tmpfile_export(QString& filename)
     qa.append((const char*)out.data, out.size);
     gnutls_free(out.data);
 
-    tmpfile.open();
+    if (!tmpfile.open()) {
+        return -1;
+    }
     ret = tmpfile.write(qa);
     tmpfile.close();
     if (ret == -1) {

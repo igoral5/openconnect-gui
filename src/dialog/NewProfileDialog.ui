@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>441</width>
-    <height>164</height>
+    <height>200</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -66,7 +66,7 @@
      <item row="1" column="1">
       <widget class="QLineEdit" name="lineEditGateway">
        <property name="toolTip">
-        <string>Specify the hostname to connect to; a port may be specified after the host separated with a colon ':'</string>
+        <string>Specify the hostname to connect to; a port may be specified after the host separated with a colon ':'. The authentication group is taken from the URL path, e.g. https://vpn.example.com/group</string>
        </property>
        <property name="placeholderText">
         <string>https://my_server[:443]/[usergroup]</string>
@@ -93,6 +93,31 @@
          <horstretch>0</horstretch>
          <verstretch>0</verstretch>
         </sizepolicy>
+       </property>
+      </widget>
+     </item>
+     <item row="3" column="0">
+      <widget class="QLabel" name="labelGroup">
+       <property name="text">
+        <string>Groupname (from URL)</string>
+       </property>
+      </widget>
+     </item>
+     <item row="3" column="1">
+      <widget class="QLabel" name="groupnameValue">
+       <property name="font">
+        <font>
+         <italic>true</italic>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>Authentication group is taken from the gateway URL path, e.g. https://vpn.example.com/group</string>
+       </property>
+       <property name="text">
+        <string/>
+       </property>
+       <property name="textInteractionFlags">
+        <set>Qt::NoTextInteraction</set>
        </property>
       </widget>
      </item>

@@ -26,11 +26,24 @@
 #include "gtdb.h"
 #include "logger.h"
 #include "server_storage.h"
+#ifdef OPENCONNECT_GUI_ENABLE_WEBVIEW
+#include "ssowebview.h"
+#endif
 
+#include "browser.h"
+
+#include <QDialog>
 #include <QDir>
+#include <QThread>
+#include <QUrl>
 
 #include <cstdarg>
 #include <cstdio>
+
+#ifndef _WIN32
+#include <pwd.h>
+#include <sys/types.h>
+#endif
 
 static int last_form_empty;
 
@@ -50,7 +63,7 @@ static void stats_vfn(void* privdata, const struct oc_stats* stats)
 
 static void progress_vfn(void* privdata, int level, const char* fmt, ...)
 {
-    VpnInfo* vpn = static_cast<VpnInfo*>(privdata);
+    Q_UNUSED(privdata);
     char buf[512];
     size_t len;
     va_list args;
@@ -69,6 +82,58 @@ static void progress_vfn(void* privdata, int level, const char* fmt, ...)
         buf[len - 1] = 0;
     Logger::instance().addMessage(buf);
 }
+
+#if OPENCONNECT_CHECK_VER(5, 8)
+static int open_external_browser_vfn(struct openconnect_info* vpninfo, const char* uri, void* privdata)
+{
+    Q_UNUSED(vpninfo);
+    VpnInfo* vpn = static_cast<VpnInfo*>(privdata);
+    const QString ssoUri = QString::fromUtf8(uri);
+    Logger::instance().addMessage(QObject::tr("Opening SSO login page in browser: ") + ssoUri);
+
+    bool opened = false;
+    if (vpn != nullptr && vpn->m != nullptr) {
+        if (QThread::currentThread() == vpn->m->thread()) {
+            opened = openUrlInBrowser(QUrl(ssoUri));
+        } else {
+            QMetaObject::invokeMethod(vpn->m, [&opened, ssoUri]() { opened = openUrlInBrowser(QUrl(ssoUri)); }, Qt::BlockingQueuedConnection);
+        }
+    }
+
+    if (!opened) {
+        Logger::instance().addMessage(QObject::tr("Failed to open external browser for SSO"));
+        return -1;
+    }
+    return 0;
+}
+#endif
+
+#if defined(OPENCONNECT_GUI_ENABLE_WEBVIEW) && OPENCONNECT_CHECK_VER(5, 7)
+static int open_webview_vfn(struct openconnect_info* vpninfo, const char* uri, void* privdata)
+{
+    VpnInfo* vpn = static_cast<VpnInfo*>(privdata);
+    const QString ssoUri = QString::fromUtf8(uri);
+    Logger::instance().addMessage(QObject::tr("Opening SSO login page in webview: ") + ssoUri);
+
+    int result = -1;
+    auto run = [&result, vpninfo, vpn, ssoUri]() {
+        SsoWebView dlg(vpn->m, vpninfo, QUrl(ssoUri));
+        result = (dlg.exec() == QDialog::Accepted) ? 0 : -1;
+    };
+    if (vpn != nullptr && vpn->m != nullptr) {
+        if (QThread::currentThread() == vpn->m->thread()) {
+            run();
+        } else {
+            QMetaObject::invokeMethod(vpn->m, run, Qt::BlockingQueuedConnection);
+        }
+    }
+
+    if (result != 0) {
+        Logger::instance().addMessage(QObject::tr("SSO login failed or cancelled"));
+    }
+    return result;
+}
+#endif
 
 static int process_auth_form(void* privdata, struct oc_auth_form* form)
 {
@@ -95,18 +160,30 @@ static int process_auth_form(void* privdata, struct oc_auth_form* form)
     int empty = 1;
     if (form->authgroup_opt) {
         struct oc_form_opt_select* select_opt = form->authgroup_opt;
+        const QString savedGroup = vpn->ss->get_groupname();
+        int savedIdx = -1;
 
         for (i = 0; i < select_opt->nr_choices; i++) {
             ditems << select_opt->choices[i]->label;
             gitems << select_opt->choices[i]->name;
+            if (savedIdx == -1 && !savedGroup.isEmpty()) {
+                const bool nameMatch = select_opt->choices[i]->name
+                    && savedGroup == QLatin1String(select_opt->choices[i]->name);
+                const bool labelMatch = select_opt->choices[i]->label
+                    && savedGroup == QLatin1String(select_opt->choices[i]->label);
+                if (nameMatch || labelMatch) {
+                    savedIdx = i;
+                }
+            }
         }
 
         if (select_opt->nr_choices == 1) {
             openconnect_set_option_value(&select_opt->form,
                 select_opt->choices[0]->name);
-        } else if (gitems.contains(vpn->ss->get_groupname())) {
+        } else if (savedIdx != -1) {
             openconnect_set_option_value(&select_opt->form,
-                vpn->ss->get_groupname().toLatin1().data());
+                select_opt->choices[savedIdx]->name);
+            Logger::instance().addMessage(QLatin1String("Using saved group: ") + savedGroup);
         } else {
             {
                 MyInputDialog dialog(vpn->m,
@@ -142,6 +219,21 @@ static int process_auth_form(void* privdata, struct oc_auth_form* form)
         text.clear();
         if (opt->flags & OC_FORM_OPT_IGNORE)
             continue;
+
+        if (opt->type == OC_FORM_OPT_HIDDEN || opt->type == OC_FORM_OPT_TOKEN) {
+            /* value is already filled (or generated) by openconnect */
+            empty = 0;
+            continue;
+        }
+
+#if defined(OC_FORM_OPT_SSO_TOKEN)
+        if (opt->type == OC_FORM_OPT_SSO_TOKEN || opt->type == OC_FORM_OPT_SSO_USER) {
+            /* value is obtained via SSO webview/external browser callback */
+            Logger::instance().addMessage(QLatin1String("SSO form: ") + QLatin1String(opt->name));
+            empty = 0;
+            continue;
+        }
+#endif
 
         if (opt->type == OC_FORM_OPT_SELECT) {
             QStringList items;
@@ -252,6 +344,7 @@ fail:
 
 static int validate_peer_cert(void* privdata, const char* reason)
 {
+    Q_UNUSED(reason);
     VpnInfo* vpn = static_cast<VpnInfo*>(privdata);
     unsigned char* der = nullptr;
     int der_size = openconnect_get_peer_cert_DER(vpn->vpninfo, &der);
@@ -367,14 +460,25 @@ static void setup_tun_vfn(void* privdata)
 {
     VpnInfo* vpn = static_cast<VpnInfo*>(privdata);
 
-    QByteArray vpncScriptFullPath;
-    vpncScriptFullPath.append(QCoreApplication::applicationDirPath());
-    vpncScriptFullPath.append(QDir::separator());
-    vpncScriptFullPath.append(DEFAULT_VPNC_SCRIPT);
+    /* Do NOT use VPNC_SCRIPT here: wrappers like vpnc-script-exclusive use
+       that variable for the underlying script, which leads to infinite
+       recursion when the wrapper is passed via VPNC_SCRIPT. */
+    QString vpncScript = qEnvironmentVariable("OPENCONNECT_GUI_VPNC_SCRIPT");
+    if (vpncScript.isEmpty() && vpn->ss != nullptr) {
+        vpncScript = vpn->ss->get_vpnc_script();
+    }
+    if (vpncScript.isEmpty()) {
+        vpncScript = QString::fromLatin1(DEFAULT_VPNC_SCRIPT);
+    }
+    if (!QDir::isAbsolutePath(vpncScript)) {
+        vpncScript = QCoreApplication::applicationDirPath() + QLatin1Char('/') + vpncScript;
+    }
+    const QByteArray vpncScriptFullPath = vpncScript.toLocal8Bit();
+    Logger::instance().addMessage(QObject::tr("Using VPNC script: ") + vpncScript);
     int ret = openconnect_setup_tun_device(vpn->vpninfo, vpncScriptFullPath.constData(), NULL);
     if (ret != 0) {
         vpn->last_err = QObject::tr("Error setting up the TUN device");
-        //FIXME: ???        return ret;
+        // FIXME: ???        return ret;
     }
 
     vpn->logVpncScriptOutput();
@@ -420,9 +524,16 @@ VpnInfo::VpnInfo(QString name, StoredServer* ss, MainWindow* m)
             ss->get_token_str().toLatin1().data());
     }
 
-    openconnect_set_protocol(vpninfo, ss->get_protocol_name());
+    const QByteArray protocolName = ss->get_protocol_name();
+    openconnect_set_protocol(vpninfo, protocolName.constData());
 
     openconnect_set_setup_tun_handler(vpninfo, setup_tun_vfn);
+#if defined(OPENCONNECT_GUI_ENABLE_WEBVIEW) && OPENCONNECT_CHECK_VER(5, 7)
+    openconnect_set_webview_callback(vpninfo, open_webview_vfn);
+#endif
+#if OPENCONNECT_CHECK_VER(5, 8)
+    openconnect_set_external_browser_callback(vpninfo, open_external_browser_vfn);
+#endif
 }
 
 VpnInfo::~VpnInfo()
@@ -466,7 +577,7 @@ int VpnInfo::connect()
 
 #ifdef Q_OS_WIN32
     const QString osName{ "win" };
-#elif defined Q_OS_OSX
+#elif defined Q_OS_MACOS
     const QString osName{ "mac-intel" };
 #elif defined Q_OS_LINUX
     const QString osName = QString("linux%1").arg(QSysInfo::buildCpuArchitecture() == "i386" ? "" : "-64").toStdString().c_str();
@@ -476,6 +587,29 @@ int VpnInfo::connect()
 #error Define OS string of other platforms...
 #endif
     openconnect_set_reported_os(vpninfo, osName.toStdString().c_str());
+
+#ifndef _WIN32
+    const QString csdWrapper = ss->get_csd_wrapper().trimmed();
+    if (!csdWrapper.isEmpty()) {
+        QString csdUser = ss->get_csd_user().trimmed();
+        if (csdUser.isEmpty()) {
+            csdUser = QStringLiteral("nobody");
+        }
+        const struct passwd* pw = getpwnam(csdUser.toLocal8Bit().constData());
+        if (pw == nullptr) {
+            this->last_err = QObject::tr("Invalid CSD user: ") + csdUser;
+            return -1;
+        }
+        Logger::instance().addMessage(QObject::tr("Using CSD wrapper: ") + csdWrapper
+            + QObject::tr(" (user: ") + csdUser + QObject::tr(")"));
+        const int csdRet = openconnect_setup_csd(
+            vpninfo, pw->pw_uid, 1, csdWrapper.toLocal8Bit().constData());
+        if (csdRet != 0) {
+            this->last_err = QObject::tr("Error setting up the CSD wrapper");
+            return -1;
+        }
+    }
+#endif
 
     ret = openconnect_obtain_cookie(vpninfo);
     if (ret != 0) {
@@ -540,14 +674,16 @@ void VpnInfo::get_info(QString& dns, QString& ip, QString& ip6)
             }
         }
 
-        dns = info->dns[0];
-        if (info->dns[1]) {
-            dns += ", ";
-            dns += info->dns[1];
-        }
-        if (info->dns[2]) {
-            dns += " ";
-            dns += info->dns[2];
+        if (info->dns[0]) {
+            dns = info->dns[0];
+            if (info->dns[1]) {
+                dns += ", ";
+                dns += info->dns[1];
+            }
+            if (info->dns[2]) {
+                dns += " ";
+                dns += info->dns[2];
+            }
         }
     }
     return;
@@ -589,6 +725,12 @@ void VpnInfo::logVpncScriptOutput()
     /* now read %temp%\\vpnc.log and post it to our log */
     QString tfile = QDir::tempPath() + QDir::separator() + QLatin1String("vpnc.log");
     QFile file(tfile);
+#ifndef _WIN32
+    /* vpnc.log is produced only by Windows vpnc-script.js */
+    if (!file.exists()) {
+        return;
+    }
+#endif
     if (file.open(QIODevice::ReadOnly) == true) {
         QTextStream in(&file);
 

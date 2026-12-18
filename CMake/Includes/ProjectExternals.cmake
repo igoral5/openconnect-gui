@@ -28,8 +28,6 @@ include(ExternalProject)
 
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/external/include)
 
-include(ProjectExternals_spdlog)
-include(ProjectExternals_qt-solutions)
 if(MINGW)
     include(ProjectExternals_openconnect)
     include(ProjectExternals_vpnc-scripts-win)
